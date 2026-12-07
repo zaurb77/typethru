@@ -1,0 +1,54 @@
+name: Build Windows EXE
+
+# Builds the Windows .exe on GitHub's Windows runners, so you don't need a
+# Windows machine. Runs when you:
+#   * push a tag like v1.0.0  -> builds AND attaches the .exe to a GitHub Release
+#   * click "Run workflow" in the Actions tab -> builds and uploads it as an
+#     artifact you can download from the run page
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write  # needed to create the Release when a tag is pushed
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build GUI executable
+        run: pyinstaller --onefile --windowed --name typethru-gui --icon icons/typethru-gui.ico --add-data "icons/typethru-gui.ico;icons" --add-data "icons/typethru-gui.png;icons" typethru_gui.py
+
+      - name: Build CLI executable
+        run: pyinstaller --onefile --name typethru --icon icons/typethru-cli.ico typethru.py
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: typethru-windows
+          path: |
+            dist/typethru-gui.exe
+            dist/typethru.exe
+
+      - name: Attach to release (on tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/typethru-gui.exe
+            dist/typethru.exe
