@@ -197,8 +197,10 @@ SETTINGS
 
 DISCLAIMER
 TypeThru is provided "as is", without warranty of any kind. You use it at
-your own risk; the author accepts no liability for any damage, data loss or
-other consequences of using the program or its code. See LICENSE.
+your own risk. The author is not responsible for how the program or its code
+is used, and accepts no liability for any damage, data loss or other
+consequences of its use. Only use it on systems you own or are authorised to
+administer. See LICENSE and DISCLAIMER.md.
 
 NOTES
 - The box IS editable — you can fix text before typing it.
@@ -489,12 +491,28 @@ class App:
             f"Website: {WEBSITE}\nGitHub:  {GITHUB_URL}\n"
             f"License: MIT (see LICENSE)\n"
         )
-        txt = tk.Text(win, width=72, height=34, wrap="word", padx=12, pady=10,
-                      relief="flat")
-        txt.insert("1.0", HELP_TEXT + about)
+        body = ttk.Frame(win)
+        body.pack(fill="both", expand=True)
+        # Proportional font and a width that fits the hand-wrapped lines, so
+        # the text doesn't re-wrap mid-sentence; headings in bold accent.
+        txt = tk.Text(body, width=86, height=30, wrap="word", padx=14, pady=10,
+                      relief="flat", font=tkfont.nametofont("TkDefaultFont"),
+                      background=_TEXT_BG, spacing1=1, spacing3=1)
+        scroll = ttk.Scrollbar(body, orient="vertical", command=txt.yview)
+        txt.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        txt.pack(side="left", fill="both", expand=True)
+        txt.tag_configure("h", font=self._bold_font, foreground=_ACCENT,
+                          spacing1=8, spacing3=2)
+        for line in (HELP_TEXT + about).splitlines():
+            head = line.split(" (")[0]
+            is_heading = bool(head) and head[0].isalpha() and head == head.upper()
+            txt.insert("end", line + "\n", ("h",) if is_heading else ())
         txt.configure(state="disabled")
-        txt.pack(fill="both", expand=True)
-        ttk.Button(win, text="Close", command=win.destroy).pack(pady=(0, 10))
+        ttk.Button(win, text="Close", width=10, command=win.destroy).pack(pady=8)
+        # Esc closes Help; "break" keeps it from also hitting the app-wide
+        # Esc-aborts-typing binding.
+        win.bind("<Escape>", lambda _e: (win.destroy(), "break")[1])
         win.transient(self.root)
         win.grab_set()
 

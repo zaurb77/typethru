@@ -141,6 +141,8 @@ It counts down 5 seconds; click into the console before it reaches zero.
 | `--enter` | off | Press Enter after typing. |
 | `--version` | | Show the version and exit. |
 
+Output is coloured in terminals that support it. Set `NO_COLOR=1` for plain text.
+
 ```bash
 typethru --once --enter          # type a command and run it
 typethru --delay 20              # slow guest / laggy console
@@ -198,8 +200,8 @@ Once the guest is up, installing **VMware Tools** restores normal copy/paste.
 a version tag to publish a release:
 
 ```bash
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.2.3      # use the VERSION from appinfo.py
+git push origin v1.2.3
 ```
 
 **Locally on Windows:**
