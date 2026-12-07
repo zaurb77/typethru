@@ -22,8 +22,10 @@ Build a Windows .exe:  powershell -ExecutionPolicy Bypass -File build.ps1
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -149,6 +151,69 @@ _MUTED = "#6E7781"
 _TEXT_BG = "#FFFFFF"
 _TEXT_BORDER = "#C9D1D9"
 
+# ---- saved settings ------------------------------------------------------------
+# Only these options are stored. The text box and the clipboard are never
+# written to disk (they may hold passwords).
+_DELAY_RANGE = (0, 500)      # same limits as the spinboxes
+_COUNTDOWN_RANGE = (0, 30)
+
+
+def settings_path() -> str:
+    """Per-user settings file: %APPDATA%\\TypeThru\\settings.json on Windows,
+    ~/Library/Application Support/TypeThru on macOS, $XDG_CONFIG_HOME/typethru
+    (or ~/.config/typethru) on Linux."""
+    if _IS_WINDOWS:
+        base = os.environ.get("APPDATA") or os.path.expanduser("~")
+        folder = os.path.join(base, "TypeThru")
+    elif sys.platform == "darwin":
+        folder = os.path.expanduser("~/Library/Application Support/TypeThru")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+        folder = os.path.join(base, "typethru")
+    return os.path.join(folder, "settings.json")
+
+
+def load_settings() -> dict:
+    """Return saved settings, or {} if the file is missing or unreadable."""
+    try:
+        with open(settings_path(), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_settings(data: dict) -> None:
+    """Write settings atomically (temp file + replace). Errors are ignored:
+    failing to save must never break the app."""
+    try:
+        path = settings_path()
+        folder = os.path.dirname(path)
+        os.makedirs(folder, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".settings-", suffix=".tmp", dir=folder)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, path)
+        except Exception:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    except Exception:
+        pass
+
+
+def _clamp_int(value, lo: int, hi: int, default: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    return max(lo, min(hi, int(value)))
+
+
+def _as_bool(value, default: bool) -> bool:
+    return value if isinstance(value, bool) else default
+
+
 HELP_TEXT = """\
 WHAT THIS DOES
 TypeThru "types" text into a window that won't accept a normal paste
@@ -194,6 +259,11 @@ SETTINGS
 - Delay between characters (ms): increase it if the console drops characters.
 - Countdown before typing (s): how long you get to click into the console.
 - Press Enter after typing: handy for sending a single command or password.
+- Your settings (delay, countdown, Enter, hotkey, Stay on top, window
+  position) are remembered between launches. They are stored in
+  %APPDATA%\\TypeThru\\settings.json on Windows (macOS: ~/Library/Application
+  Support/TypeThru, Linux: ~/.config/typethru). The text box and the
+  clipboard are never saved. Delete the file to reset to defaults.
 
 DISCLAIMER
 TypeThru is provided "as is", without warranty of any kind. You use it at
@@ -260,9 +330,14 @@ class App:
         self._set_icon()
         self._init_styles()
 
-        self.delay_ms = tk.IntVar(value=8)
-        self.start_delay = tk.IntVar(value=5)
-        self.press_enter = tk.BooleanVar(value=False)
+        saved = load_settings()
+        self._save_job: str | None = None
+        self.delay_ms = tk.IntVar(value=_clamp_int(saved.get("delay_ms"), *_DELAY_RANGE, 8))
+        self.start_delay = tk.IntVar(
+            value=_clamp_int(saved.get("countdown_s"), *_COUNTDOWN_RANGE, 5))
+        self.press_enter = tk.BooleanVar(value=_as_bool(saved.get("press_enter"), False))
+        # Hotkey and "stay on top" start off and are switched on below through
+        # their normal toggle methods, exactly as if the user ticked them.
         self.hotkey_on = tk.BooleanVar(value=False)
         self.topmost = tk.BooleanVar(value=False)
         self.status = tk.StringVar(value="Ready.  Press Esc at any time to stop typing.")
@@ -384,6 +459,78 @@ class App:
         self.load_clipboard()  # pre-fill with whatever is on the clipboard
         root.bind_all("<Escape>", lambda _e: self.abort())  # abort when app focused
         root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+        # ---- restore saved settings ----
+        if _as_bool(saved.get("stay_on_top"), False):
+            self.topmost.set(True)
+            self.toggle_topmost()
+        # After -topmost: on Windows, setting it on an unmapped window resets
+        # the window's position.
+        self._restore_position(saved.get("window_x"), saved.get("window_y"))
+        if _as_bool(saved.get("hotkey_enabled"), False):
+            self.hotkey_on.set(True)
+            self.toggle_hotkey()
+        for var in (self.delay_ms, self.start_delay, self.press_enter,
+                    self.hotkey_on, self.topmost):
+            var.trace_add("write", lambda *_: self._schedule_save())
+
+    # ---------------------------------------------------------------- settings
+    def _current_settings(self) -> dict:
+        def num(var, rng, default):
+            try:
+                return _clamp_int(var.get(), *rng, default)
+            except (tk.TclError, ValueError):  # spinbox half-typed / empty
+                return default
+        data = {
+            "delay_ms": num(self.delay_ms, _DELAY_RANGE, 8),
+            "countdown_s": num(self.start_delay, _COUNTDOWN_RANGE, 5),
+            "press_enter": bool(self.press_enter.get()),
+            "hotkey_enabled": bool(self.hotkey_on.get()),
+            "stay_on_top": bool(self.topmost.get()),
+        }
+        try:
+            if self.root.state() == "normal":  # minimised windows report junk
+                data["window_x"] = int(self.root.winfo_x())
+                data["window_y"] = int(self.root.winfo_y())
+            else:
+                old = load_settings()
+                for k in ("window_x", "window_y"):
+                    if k in old:
+                        data[k] = old[k]
+        except tk.TclError:
+            pass
+        return data
+
+    def _schedule_save(self) -> None:
+        """Save shortly after a change (debounced, so typing in a spinbox
+        doesn't write the file on every keystroke)."""
+        if self._save_job is not None:
+            self.root.after_cancel(self._save_job)
+        self._save_job = self.root.after(600, self._save_now)
+
+    def _save_now(self) -> None:
+        self._save_job = None
+        save_settings(self._current_settings())
+
+    def _restore_position(self, x, y) -> None:
+        """Put the window back where it was, but only if that spot is still on
+        a connected screen (monitors can change between runs)."""
+        if isinstance(x, bool) or isinstance(y, bool) \
+                or not isinstance(x, int) or not isinstance(y, int):
+            return
+        if _IS_WINDOWS:
+            try:
+                gsm = _user32.GetSystemMetrics
+                left, top = gsm(76), gsm(77)            # SM_X/YVIRTUALSCREEN
+                width, height = gsm(78), gsm(79)        # SM_CX/CYVIRTUALSCREEN
+            except Exception:
+                return
+        else:
+            left, top = 0, 0
+            width, height = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        # Require the top-left part of the window (title bar) to be visible.
+        if left <= x + 40 < left + width and top <= y + 10 < top + height - 40:
+            self.root.geometry(f"+{x}+{y}")
 
     # ---------------------------------------------------------------- helpers
     def _init_styles(self) -> None:
@@ -636,6 +783,10 @@ class App:
 
     # ---------------------------------------------------------------- close
     def on_close(self) -> None:
+        if self._save_job is not None:
+            self.root.after_cancel(self._save_job)
+            self._save_job = None
+        save_settings(self._current_settings())  # also records window position
         self._abort.set()
         self._stop_esc_listener()
         if self._hotkeys is not None:

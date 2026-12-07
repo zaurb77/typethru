@@ -105,6 +105,20 @@ Also in the window:
 - **Delay between characters** and **Countdown** settings, tooltips on every
   control, and a **Help** window with step-by-step instructions.
 
+**Your settings are remembered.** Delay, countdown, *Press Enter*, the hotkey,
+*Stay on top* and the window position are saved when you change them and
+restored on the next launch. The text box and the clipboard are **never** saved
+(they may hold passwords). The file is:
+
+| OS | Settings file |
+|---|---|
+| Windows | `%APPDATA%\TypeThru\settings.json` |
+| macOS | `~/Library/Application Support/TypeThru/settings.json` |
+| Linux | `$XDG_CONFIG_HOME/typethru/settings.json` (usually `~/.config/typethru/`) |
+
+Delete it to go back to the defaults. The command-line version doesn't use it;
+it only takes its options from the command line.
+
 **Multi-line scripts** paste poorly into PowerShell, because its editor
 (PSReadLine) auto-indents and auto-closes brackets. For multi-line code, type it
 into Notepad on the remote machine and copy it from there, send it as one line,
@@ -112,7 +126,7 @@ or run it from a `.ps1` file.
 
 ## Command line
 
-<!-- CLI screenshot: docs/screenshot-cli.png -->
+![TypeThru command line, hotkey mode](docs/screenshot-cli.png)
 
 **Hotkey mode (default)** runs in the background:
 
@@ -132,6 +146,8 @@ typethru --once     # or: python typethru.py --once
 
 It counts down 5 seconds; click into the console before it reaches zero.
 
+![TypeThru --once countdown](docs/screenshot-cli-once.png)
+
 | Option | Default | Description |
 |---|---|---|
 | `--once` | off | Count down, type once, exit (no hotkey). |
@@ -148,6 +164,13 @@ typethru --once --enter          # type a command and run it
 typethru --delay 20              # slow guest / laggy console
 typethru --hotkey "<ctrl>+<alt>+p"
 ```
+
+<details>
+<summary><code>typethru --help</code></summary>
+
+![typethru --help](docs/screenshot-cli-help.png)
+
+</details>
 
 ## Run from source
 

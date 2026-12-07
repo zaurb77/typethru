@@ -1,6 +1,8 @@
 # Screenshots
 
 - `screenshot-gui.png` — the GUI window
-- `screenshot-cli.png` — the command-line version (banner and a run)
+- `screenshot-cli.png` — the command line in hotkey mode
+- `screenshot-cli-once.png` — `typethru --once` counting down
+- `screenshot-cli-help.png` — `typethru --help`
 
-Both are shown in the main README.
+All are shown in the main README.
